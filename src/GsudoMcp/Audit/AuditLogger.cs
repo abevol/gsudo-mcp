@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
+using GsudoMcp.Serialization;
 
 namespace GsudoMcp.Audit;
 
@@ -125,7 +126,7 @@ public sealed class AuditLogger : IDisposable
             Args = auditEvent.Args is not null ? RedactArgs(auditEvent.Args) : null
         };
 
-        var line = JsonSerializer.Serialize(sanitized) + Environment.NewLine;
+        var line = JsonSerializer.Serialize(sanitized, AuditJsonContext.Default.AuditEvent) + Environment.NewLine;
 
         await _writeLock.WaitAsync(cancellationToken);
         try

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
+using GsudoMcp.Serialization;
 
 namespace GsudoMcp.Config;
 
@@ -61,13 +62,6 @@ public sealed record RuntimeConfig
 public static class RuntimeConfigLoader
 {
     private const int HardMaxCacheSec = 1800;
-
-    private static readonly JsonSerializerOptions PolicyJsonOptions = new()
-    {
-        PropertyNameCaseInsensitive = true,
-        ReadCommentHandling = JsonCommentHandling.Skip,
-        AllowTrailingCommas = true
-    };
 
     /// <summary>
     /// Resolve gsudo.exe across GSUDO_PATH, Scoop install path, PATH, and standard Program Files paths.
@@ -215,7 +209,7 @@ public static class RuntimeConfigLoader
         var raw = File.ReadAllText(policyFilePath);
         try
         {
-            return JsonSerializer.Deserialize<PolicyFileConfig>(raw, PolicyJsonOptions)
+            return JsonSerializer.Deserialize(raw, PolicyJsonContext.Default.PolicyFileConfig)
                 ?? throw new InvalidOperationException($"Policy file \"{policyFilePath}\" deserialized to null.");
         }
         catch (JsonException ex)

@@ -7,15 +7,15 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag to build and publish (e.g. v0.1.0)'
+        description: 'Release tag to build and publish (e.g. v0.2.0)'
         required: true
-        default: 'v0.1.0'
+        default: 'v0.2.0'
 
 permissions:
   contents: write
 
 jobs:
-  release:
+  test:
     runs-on: windows-latest
     steps:
       - name: Checkout repository
@@ -43,6 +43,25 @@ jobs:
         shell: pwsh
         run: dotnet test GsudoMcp.slnx -c Release
 
+  build-native:
+    needs: test
+    strategy:
+      matrix:
+        include:
+          - rid: win-x64
+            os: windows-latest
+          - rid: win-arm64
+            os: windows-11-arm
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
       - name: Resolve tag and version
         id: meta
         shell: pwsh
@@ -52,39 +71,66 @@ jobs:
           "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
-      - name: Publish self-contained binaries
+      - name: Publish NativeAOT binary
         shell: pwsh
         run: |
           $ver = "${{ steps.meta.outputs.version }}"
-          foreach ($rid in @('win-x64', 'win-arm64')) {
-            dotnet publish src/GsudoMcp/GsudoMcp.csproj `
-              -c Release `
-              -r $rid `
-              --self-contained true `
-              -p:PackAsTool=false `
-              -p:PublishSingleFile=true `
-              -p:IncludeNativeLibrariesForSelfExtract=true `
-              -p:DebugType=none `
-              -p:Version=$ver `
-              -o "dist/$rid"
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          }
+          dotnet publish src/GsudoMcp/GsudoMcp.csproj `
+            -c Release `
+            -r ${{ matrix.rid }} `
+            -p:PublishAot=true `
+            -p:Version=$ver `
+            -o "dist/${{ matrix.rid }}"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Package release zips, nupkg, and SHA256SUMS
+      - name: Package release zip
         shell: pwsh
         run: |
           $tag = "${{ steps.meta.outputs.tag }}"
+          $rid = "${{ matrix.rid }}"
+          New-Item -ItemType Directory -Path release-assets, "stage/$rid" -Force | Out-Null
+          Copy-Item "dist/$rid/gsudo-mcp.exe" "stage/$rid/"
+          Copy-Item README.md, README.zh-CN.md, LICENSE, policy.example.json "stage/$rid/"
+          Compress-Archive -Path "stage/$rid/*" -DestinationPath "release-assets/gsudo-mcp-$tag-$rid.zip" -Force
+
+      - name: Upload native artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: gsudo-mcp-${{ matrix.rid }}
+          path: release-assets/gsudo-mcp-*.zip
+
+  publish-release:
+    needs: build-native
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Resolve tag and version
+        id: meta
+        shell: pwsh
+        run: |
+          $tag = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "${{ github.event.inputs.tag }}" } else { "${{ github.ref_name }}" }
+          $ver = $tag.TrimStart('v')
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Download native zips
+        uses: actions/download-artifact@v4
+        with:
+          pattern: gsudo-mcp-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Pack .NET Global Tool and generate SHA256SUMS
+        shell: pwsh
+        run: |
           $ver = "${{ steps.meta.outputs.version }}"
-          New-Item -ItemType Directory -Path release-assets -Force | Out-Null
-
-          foreach ($rid in @('win-x64', 'win-arm64')) {
-            $stage = "stage/$rid"
-            New-Item -ItemType Directory -Path $stage -Force | Out-Null
-            Copy-Item "dist/$rid/gsudo-mcp.exe" "$stage/"
-            Copy-Item README.md, README.zh-CN.md, LICENSE, policy.example.json "$stage/"
-            Compress-Archive -Path "$stage/*" -DestinationPath "release-assets/gsudo-mcp-$tag-$rid.zip" -Force
-          }
-
           dotnet pack src/GsudoMcp/GsudoMcp.csproj -c Release -p:Version=$ver -o release-assets
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 

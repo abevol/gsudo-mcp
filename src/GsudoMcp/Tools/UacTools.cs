@@ -1,9 +1,11 @@
 using System.ComponentModel;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using GsudoMcp.Audit;
 using GsudoMcp.Config;
 using GsudoMcp.Policy;
 using GsudoMcp.Process;
+using GsudoMcp.Serialization;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
@@ -14,12 +16,6 @@ public sealed class UacTools
 {
     private const string UacBoundaryPrefix =
         "ONLY for system-level operations requiring Windows Administrator (High Integrity / UAC) privilege (e.g., Windows services, firewall rules, drivers, symlinks, HKLM registry). NEVER use this to bypass an AI agent sandbox or run ordinary unelevated user commands.";
-
-    private static readonly JsonSerializerOptions IndentedJson = new()
-    {
-        WriteIndented = true,
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase
-    };
 
     private readonly RuntimeConfig _config;
     private readonly GsudoClient _gsudo;
@@ -45,24 +41,22 @@ public sealed class UacTools
         try
         {
             var status = await _gsudo.GetStatusAsync(cancellationToken: cancellationToken);
-            var payload = new
-            {
-                callerPid = status.CallerPid,
-                userName = status.UserName,
-                isElevated = status.IsElevated,
-                isAdminMember = status.IsAdminMember,
-                integrityLevel = status.IntegrityLevel,
-                cacheMode = status.CacheMode,
-                cacheAvailable = status.CacheAvailable,
-                cacheSessionsCount = status.CacheSessionsCount,
-                isRedirected = status.IsRedirected,
-                gsudoPath = status.GsudoPath,
-                serverPid = status.ServerPid,
-                policyMode = _config.Mode.ToString().ToLowerInvariant(),
-                maxCacheDurationSec = _config.MaxCacheDurationSec,
-                maxTimeoutSec = _config.MaxTimeoutSec,
-                auditLogPath = _audit.LogPath
-            };
+            var payload = new UacStatusResponse(
+                CallerPid: status.CallerPid,
+                UserName: status.UserName,
+                IsElevated: status.IsElevated,
+                IsAdminMember: status.IsAdminMember,
+                IntegrityLevel: status.IntegrityLevel,
+                CacheMode: status.CacheMode,
+                CacheAvailable: status.CacheAvailable,
+                CacheSessionsCount: status.CacheSessionsCount,
+                IsRedirected: status.IsRedirected,
+                GsudoPath: status.GsudoPath,
+                ServerPid: status.ServerPid,
+                PolicyMode: _config.Mode.ToString().ToLowerInvariant(),
+                MaxCacheDurationSec: _config.MaxCacheDurationSec,
+                MaxTimeoutSec: _config.MaxTimeoutSec,
+                AuditLogPath: _audit.LogPath);
 
             await _audit.LogAsync(
                 new AuditEvent
@@ -76,7 +70,7 @@ public sealed class UacTools
                 },
                 cancellationToken);
 
-            return JsonResult(payload);
+            return JsonResult(payload, ToolJsonContext.Default.UacStatusResponse);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -93,13 +87,12 @@ public sealed class UacTools
                 cancellationToken);
 
             return JsonResult(
-                new
-                {
-                    error = ex.Message,
-                    gsudoPath = _gsudo.GsudoPath,
-                    serverPid = _gsudo.OwnerPid,
-                    policyMode = _config.Mode.ToString().ToLowerInvariant()
-                },
+                new UacStatusErrorResponse(
+                    Error: ex.Message,
+                    GsudoPath: _gsudo.GsudoPath,
+                    ServerPid: _gsudo.OwnerPid,
+                    PolicyMode: _config.Mode.ToString().ToLowerInvariant()),
+                ToolJsonContext.Default.UacStatusErrorResponse,
                 isError: true);
         }
     }
@@ -134,7 +127,10 @@ public sealed class UacTools
                 },
                 cancellationToken);
 
-            return JsonResult(new { error = durationCheck.Reason }, isError: true);
+            return JsonResult(
+                new UacErrorResponse(durationCheck.Reason ?? "Invalid cache duration."),
+                ToolJsonContext.Default.UacErrorResponse,
+                isError: true);
         }
 
         var waitTimeout = Math.Clamp(uacWaitTimeoutSec ?? 45, 10, 120);
@@ -170,32 +166,31 @@ public sealed class UacTools
             if (failed)
             {
                 return JsonResult(
-                    new
-                    {
-                        started = false,
-                        serverPid = _gsudo.OwnerPid,
-                        requestedDuration = durationCheck.Formatted,
-                        timedOut = runRes.TimedOut,
-                        exitCode = runRes.ExitCode,
-                        stdout = runRes.Stdout.Trim(),
-                        stderr = runRes.Stderr.Trim(),
-                        hint = runRes.TimedOut
+                    new UacCacheStartFailureResponse(
+                        Started: false,
+                        ServerPid: _gsudo.OwnerPid,
+                        RequestedDuration: durationCheck.Formatted,
+                        TimedOut: runRes.TimedOut,
+                        ExitCode: runRes.ExitCode,
+                        Stdout: runRes.Stdout.Trim(),
+                        Stderr: runRes.Stderr.Trim(),
+                        Hint: runRes.TimedOut
                             ? "Timed out waiting for Windows UAC confirmation on the desktop. Ask the user to approve the UAC prompt or retry."
                             : "UAC prompt was canceled or gsudo failed to start the scoped cache session.",
-                        status = statusAfter
-                    },
+                        Status: statusAfter),
+                    ToolJsonContext.Default.UacCacheStartFailureResponse,
                     isError: true);
             }
 
-            return JsonResult(new
-            {
-                started = true,
-                serverPid = _gsudo.OwnerPid,
-                durationSec = durationCheck.DurationSec,
-                durationFormatted = durationCheck.Formatted,
-                durationMs = runRes.DurationMs,
-                status = statusAfter
-            });
+            return JsonResult(
+                new UacCacheStartSuccessResponse(
+                    Started: true,
+                    ServerPid: _gsudo.OwnerPid,
+                    DurationSec: durationCheck.DurationSec,
+                    DurationFormatted: durationCheck.Formatted,
+                    DurationMs: runRes.DurationMs,
+                    Status: statusAfter),
+                ToolJsonContext.Default.UacCacheStartSuccessResponse);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -211,7 +206,10 @@ public sealed class UacTools
                 },
                 cancellationToken);
 
-            return JsonResult(new { started = false, error = ex.Message }, isError: true);
+            return JsonResult(
+                new UacCacheStartExceptionResponse(false, ex.Message),
+                ToolJsonContext.Default.UacCacheStartExceptionResponse,
+                isError: true);
         }
     }
 
@@ -255,7 +253,7 @@ public sealed class UacTools
                 },
                 cancellationToken);
 
-            return JsonResult(new { error = msg }, isError: true);
+            return JsonResult(new UacErrorResponse(msg), ToolJsonContext.Default.UacErrorResponse, isError: true);
         }
 
         var timeoutCheck = PolicyEngine.ValidateTimeoutSec(timeoutSec, _config);
@@ -276,7 +274,10 @@ public sealed class UacTools
                 },
                 cancellationToken);
 
-            return JsonResult(new { error = timeoutCheck.Reason }, isError: true);
+            return JsonResult(
+                new UacErrorResponse(timeoutCheck.Reason ?? "Invalid timeoutSec."),
+                ToolJsonContext.Default.UacErrorResponse,
+                isError: true);
         }
 
         var decision = PolicyEngine.EvaluateRunPolicy(
@@ -301,13 +302,12 @@ public sealed class UacTools
                 cancellationToken);
 
             return JsonResult(
-                new
-                {
-                    blocked = true,
-                    executable,
-                    normalizedExecutable = decision.NormalizedExecutable,
-                    reason = decision.Reason
-                },
+                new UacBlockedResponse(
+                    Blocked: true,
+                    Executable: executable,
+                    NormalizedExecutable: decision.NormalizedExecutable,
+                    Reason: decision.Reason),
+                ToolJsonContext.Default.UacBlockedResponse,
                 isError: true);
         }
 
@@ -329,7 +329,7 @@ public sealed class UacTools
                 },
                 cancellationToken);
 
-            return JsonResult(new { error = msg }, isError: true);
+            return JsonResult(new UacErrorResponse(msg), ToolJsonContext.Default.UacErrorResponse, isError: true);
         }
 
         try
@@ -362,19 +362,18 @@ public sealed class UacTools
 
             var failed = result.TimedOut || result.ExitCode != 0;
             return JsonResult(
-                new
-                {
-                    executable,
-                    normalizedExecutable = decision.NormalizedExecutable,
-                    tier = tierString,
-                    exitCode = result.ExitCode,
-                    timedOut = result.TimedOut,
-                    durationMs = result.DurationMs,
-                    stdout = result.Stdout,
-                    stderr = result.Stderr,
-                    stdoutTruncated = result.StdoutTruncated,
-                    stderrTruncated = result.StderrTruncated
-                },
+                new UacRunResponse(
+                    Executable: executable,
+                    NormalizedExecutable: decision.NormalizedExecutable,
+                    Tier: tierString,
+                    ExitCode: result.ExitCode,
+                    TimedOut: result.TimedOut,
+                    DurationMs: result.DurationMs,
+                    Stdout: result.Stdout,
+                    Stderr: result.Stderr,
+                    StdoutTruncated: result.StdoutTruncated,
+                    StderrTruncated: result.StderrTruncated),
+                ToolJsonContext.Default.UacRunResponse,
                 isError: failed);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -395,7 +394,7 @@ public sealed class UacTools
                 },
                 cancellationToken);
 
-            return JsonResult(new { error = ex.Message }, isError: true);
+            return JsonResult(new UacErrorResponse(ex.Message), ToolJsonContext.Default.UacErrorResponse, isError: true);
         }
     }
 
@@ -429,14 +428,14 @@ public sealed class UacTools
                 },
                 cancellationToken);
 
-            return JsonResult(new
-            {
-                stopped = true,
-                scope = all ? "all" : $"pid:{_gsudo.OwnerPid}",
-                exitCode = res.ExitCode,
-                stdout = res.Stdout.Trim(),
-                stderr = res.Stderr.Trim()
-            });
+            return JsonResult(
+                new UacCacheStopSuccessResponse(
+                    Stopped: true,
+                    Scope: all ? "all" : $"pid:{_gsudo.OwnerPid}",
+                    ExitCode: res.ExitCode,
+                    Stdout: res.Stdout.Trim(),
+                    Stderr: res.Stderr.Trim()),
+                ToolJsonContext.Default.UacCacheStopSuccessResponse);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -451,15 +450,18 @@ public sealed class UacTools
                 },
                 cancellationToken);
 
-            return JsonResult(new { stopped = false, error = ex.Message }, isError: true);
+            return JsonResult(
+                new UacCacheStopErrorResponse(false, ex.Message),
+                ToolJsonContext.Default.UacCacheStopErrorResponse,
+                isError: true);
         }
     }
 
-    private static CallToolResult JsonResult(object payload, bool isError = false)
+    private static CallToolResult JsonResult<T>(T payload, JsonTypeInfo<T> typeInfo, bool isError = false)
     {
         return new CallToolResult
         {
-            Content = [new TextContentBlock { Text = JsonSerializer.Serialize(payload, IndentedJson) }],
+            Content = [new TextContentBlock { Text = JsonSerializer.Serialize(payload, typeInfo) }],
             IsError = isError
         };
     }

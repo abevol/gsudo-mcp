@@ -15,7 +15,10 @@ public sealed class StdioIntegrationTests
 
         try
         {
-            var serverExePath = Path.Combine(AppContext.BaseDirectory, "gsudo-mcp.exe");
+            var overrideBinary = Environment.GetEnvironmentVariable("GSUDO_MCP_TEST_BINARY")?.Trim();
+            var serverExePath = !string.IsNullOrEmpty(overrideBinary)
+                ? overrideBinary
+                : Path.Combine(AppContext.BaseDirectory, "gsudo-mcp.exe");
             Assert.True(File.Exists(serverExePath), $"Expected server binary at {serverExePath}");
 
             var stderrLines = new List<string>();
@@ -52,6 +55,19 @@ public sealed class StdioIntegrationTests
             Assert.True(root.GetProperty("isElevated").ValueKind is JsonValueKind.True or JsonValueKind.False);
             Assert.EndsWith("gsudo.exe", root.GetProperty("gsudoPath").GetString(), StringComparison.OrdinalIgnoreCase);
             Assert.Equal("guarded", root.GetProperty("policyMode").GetString());
+
+            // Also verify tool argument deserialization + deterministic policy blocking without UAC prompt.
+            var blockedResult = await client.CallToolAsync(
+                "uac_run",
+                new Dictionary<string, object?>
+                {
+                    ["executable"] = "gsudo",
+                    ["args"] = new[] { "--system", "whoami" },
+                    ["reason"] = "Integration test verifying policy block"
+                });
+            Assert.True(blockedResult.IsError);
+            var blockedText = Assert.IsType<TextContentBlock>(blockedResult.Content[0]).Text;
+            Assert.Contains("nested gsudo/sudo invocation is forbidden", blockedText);
         }
         finally
         {

@@ -3,6 +3,7 @@ using GsudoMcp.Audit;
 using GsudoMcp.Cli;
 using GsudoMcp.Config;
 using GsudoMcp.Process;
+using GsudoMcp.Serialization;
 using GsudoMcp.Tools;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -20,13 +21,14 @@ if (cliExitCode.HasValue)
     return;
 }
 
-var builder = Host.CreateApplicationBuilder(args);
+var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings
+{
+    Args = args
+});
 
 builder.Logging.ClearProviders();
-builder.Logging.AddConsole(options =>
-{
-    options.LogToStandardErrorThreshold = LogLevel.Trace;
-});
+builder.Logging.SetMinimumLevel(LogLevel.Information);
+builder.Logging.AddProvider(new StderrLoggerProvider());
 
 var runtimeConfig = RuntimeConfigLoader.Load();
 builder.Services.AddSingleton(runtimeConfig);
@@ -45,11 +47,11 @@ builder.Services
         options.ServerInfo = new()
         {
             Name = "gsudo",
-            Version = "0.1.0"
+            Version = CliDispatcher.AppVersion
         };
     })
     .WithStdioServerTransport()
-    .WithTools<UacTools>();
+    .WithTools<UacTools>(AppJsonOptions.CreateMcpToolSerializerOptions());
 
 await builder.Build().RunAsync();
 
@@ -69,6 +71,37 @@ public sealed class CacheCleanupHostedService(GsudoClient gsudo, ILogger<CacheCl
         catch (Exception ex)
         {
             logger.LogDebug(ex, "Best-effort gsudo cache cleanup ignored during shutdown.");
+        }
+    }
+}
+
+internal sealed class StderrLoggerProvider : ILoggerProvider
+{
+    public ILogger CreateLogger(string categoryName) => new StderrLogger(categoryName);
+
+    public void Dispose()
+    {
+    }
+
+    private sealed class StderrLogger(string categoryName) : ILogger
+    {
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => logLevel != LogLevel.None;
+
+        public void Log<TState>(
+            LogLevel logLevel,
+            EventId eventId,
+            TState state,
+            Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            var message = formatter(state, exception);
+            if (exception is not null)
+            {
+                message = $"{message} {exception}";
+            }
+            Console.Error.WriteLine($"[{logLevel}] {categoryName}: {message}");
         }
     }
 }
