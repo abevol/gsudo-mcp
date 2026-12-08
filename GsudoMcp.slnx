@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/GsudoMcp/GsudoMcp.csproj" />
+  <Project Path="tests/GsudoMcp.Tests/GsudoMcp.Tests.csproj" />
+</Solution>

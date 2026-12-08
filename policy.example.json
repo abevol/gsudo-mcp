@@ -1,0 +1,26 @@
+{
+  "mode": "guarded",
+  "allowExecutables": [
+    "sc",
+    "netsh",
+    "fltmc",
+    "whoami",
+    "systeminfo",
+    "ipconfig",
+    "route",
+    "arp"
+  ],
+  "extraAllowExecutables": [
+    "handle64",
+    "procdump64"
+  ],
+  "extraDenyPatterns": [
+    "\\bnet\\s+user\\s+.*\\/add\\b"
+  ],
+  "maxCacheDurationSec": 600,
+  "defaultCacheDurationSec": 300,
+  "maxTimeoutSec": 300,
+  "defaultTimeoutSec": 60,
+  "maxOutputBytes": 65536,
+  "auditLogPath": ""
+}
