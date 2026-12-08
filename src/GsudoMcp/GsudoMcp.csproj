@@ -13,7 +13,7 @@
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>gsudo-mcp</ToolCommandName>
     <PackageId>GsudoMcp</PackageId>
-    <Version>0.2.1</Version>
+    <Version>0.2.2</Version>
     <Authors>abevol</Authors>
     <Description>Controlled Windows UAC elevation MCP server for AI agents powered by gsudo.</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
