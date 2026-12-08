@@ -5,7 +5,7 @@ namespace GsudoMcp.Cli;
 
 public static class CliDispatcher
 {
-    public const string AppVersion = "0.2.0";
+    public const string AppVersion = "0.2.1";
 
     /// <summary>
     /// Dispatches CLI subcommands when arguments are present; returns null when no args are given (Stdio MCP server mode).
