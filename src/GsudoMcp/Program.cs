@@ -3,6 +3,7 @@ using GsudoMcp.Audit;
 using GsudoMcp.Cli;
 using GsudoMcp.Config;
 using GsudoMcp.Process;
+using GsudoMcp.Resources;
 using GsudoMcp.Serialization;
 using GsudoMcp.Tools;
 using Microsoft.Extensions.DependencyInjection;
@@ -41,6 +42,8 @@ builder.Services.AddSingleton(sp => new GsudoClient(
     sp.GetRequiredService<IProcessRunner>()));
 builder.Services.AddHostedService<CacheCleanupHostedService>();
 
+var serializerOptions = AppJsonOptions.CreateMcpToolSerializerOptions();
+
 builder.Services
     .AddMcpServer(options =>
     {
@@ -49,9 +52,11 @@ builder.Services
             Name = "gsudo",
             Version = CliDispatcher.AppVersion
         };
+        options.ServerInstructions = ServerGuidance.Instructions;
     })
     .WithStdioServerTransport()
-    .WithTools<UacTools>(AppJsonOptions.CreateMcpToolSerializerOptions());
+    .WithTools<UacTools>(serializerOptions)
+    .WithResources<PolicyResources>();
 
 await builder.Build().RunAsync();
 

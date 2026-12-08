@@ -80,6 +80,17 @@ public sealed record UacCacheStopSuccessResponse(
 
 public sealed record UacCacheStopErrorResponse(bool Stopped, string Error);
 
+public sealed record EffectivePolicySnapshot(
+    string Mode,
+    IReadOnlyList<string> AllowedExecutables,
+    IReadOnlyList<string> ExtraDenyPatterns,
+    IReadOnlyList<string> HardBlockedSummary,
+    int DefaultCacheDurationSec,
+    int MaxCacheDurationSec,
+    int DefaultTimeoutSec,
+    int MaxTimeoutSec,
+    int MaxOutputBytes);
+
 [JsonSourceGenerationOptions(
     PropertyNameCaseInsensitive = true,
     ReadCommentHandling = JsonCommentHandling.Skip,
@@ -106,6 +117,7 @@ public sealed partial class AuditJsonContext : JsonSerializerContext;
 [JsonSerializable(typeof(UacRunResponse))]
 [JsonSerializable(typeof(UacCacheStopSuccessResponse))]
 [JsonSerializable(typeof(UacCacheStopErrorResponse))]
+[JsonSerializable(typeof(EffectivePolicySnapshot))]
 [JsonSerializable(typeof(GsudoStatus))]
 [JsonSerializable(typeof(string))]
 [JsonSerializable(typeof(string[]))]

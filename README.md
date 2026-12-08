@@ -119,14 +119,17 @@ gsudo-mcp uninstall --client all
 gsudo-mcp uninstall --client antigravity,codex
 ```
 
-## Tools Reference
+## Tools and Resources
 
-| Tool | Read-Only | Purpose |
-| :--- | :--- | :--- |
-| `uac_status` | Yes | Inspect integrity level, admin membership, `gsudo.exe` path, policy mode, and scoped UAC cache state |
-| `uac_cache_start` | No | Trigger one desktop UAC prompt to start a time-bounded cache pinned strictly to this MCP server PID |
-| `uac_run` | No | Run a structured command as Windows Administrator after deterministic safety policy validation |
-| `uac_cache_stop` | No | Immediately close the scoped cache for this MCP server PID, or all sessions when `all=true` |
+| Kind | Name | Read-Only | Purpose |
+| :--- | :--- | :--- | :--- |
+| Tool | `uac_status` | Yes | Inspect integrity level, admin membership, `gsudo.exe` path, policy mode, and scoped UAC cache state |
+| Tool | `uac_cache_start` | No | Trigger one desktop UAC prompt to start a time-bounded cache pinned strictly to this MCP server PID |
+| Tool | `uac_run` | No | Run a structured command as Windows Administrator after deterministic safety policy validation |
+| Tool | `uac_cache_stop` | No | Immediately close the scoped cache for this MCP server PID, or all sessions when `all=true` |
+| Resource | `gsudo://policy` | Yes | Read-only JSON snapshot of the active policy mode, allowed executables, hard-blocked rules, and timeout limits |
+
+During the MCP `initialize` handshake, the server also provides `instructions` guiding connected AI agents on when elevation is appropriate, the recommended `uac_status -> uac_cache_start -> uac_run -> uac_cache_stop` workflow, and how to inspect `gsudo://policy`.
 
 ## Security Architecture
 

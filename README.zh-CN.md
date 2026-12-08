@@ -119,14 +119,17 @@ gsudo-mcp uninstall --client all
 gsudo-mcp uninstall --client antigravity,codex
 ```
 
-## 工具列表
+## 工具与资源
 
-| 工具名称 | 只读 | 用途说明 |
-| :--- | :--- | :--- |
-| `uac_status` | 是 | 查询当前完整性级别、管理员成员身份、`gsudo.exe` 路径、策略模式与缓存状态 |
-| `uac_cache_start` | 否 | 触发一次桌面 UAC 确认，开启严格绑定到本 MCP Server PID 的短期缓存会话 |
-| `uac_run` | 否 | 经安全策略校验后，以 Windows 管理员权限执行结构化命令 |
-| `uac_cache_stop` | 否 | 立即关闭本 MCP Server PID 绑定的缓存，或当 `all=true` 时清理全部缓存 |
+| 类型 | 名称 | 只读 | 用途说明 |
+| :--- | :--- | :--- | :--- |
+| Tool | `uac_status` | 是 | 查询当前完整性级别、管理员成员身份、`gsudo.exe` 路径、策略模式与缓存状态 |
+| Tool | `uac_cache_start` | 否 | 触发一次桌面 UAC 确认，开启严格绑定到本 MCP Server PID 的短期缓存会话 |
+| Tool | `uac_run` | 否 | 经安全策略校验后，以 Windows 管理员权限执行结构化命令 |
+| Tool | `uac_cache_stop` | 否 | 立即关闭本 MCP Server PID 绑定的缓存，或当 `all=true` 时清理全部缓存 |
+| Resource | `gsudo://policy` | 是 | 只读 JSON 快照，展示当前生效策略模式、允许列表、硬拦截摘要与超时边界 |
+
+在 MCP `initialize` 握手阶段，服务端还会自动下发 `instructions` 使用指引，向连接的 AI Agent 声明禁止用于绕过普通沙箱，并指导按 `uac_status -> uac_cache_start -> uac_run -> uac_cache_stop` 流程配合 `gsudo://policy` 执行提权操作。
 
 ## 安全架构
 
