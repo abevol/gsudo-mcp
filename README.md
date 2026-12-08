@@ -83,6 +83,42 @@ gsudo-mcp install
 gsudo-mcp doctor
 ```
 
+## Uninstall
+
+### One-Line No-Clone Uninstall
+
+Removes client entries, User `PATH`, and `%LOCALAPPDATA%\gsudo-mcp\bin`:
+
+```powershell
+irm https://raw.githubusercontent.com/abevol/gsudo-mcp/main/scripts/uninstall.ps1 | iex
+```
+
+To also remove audit logs under `%LOCALAPPDATA%\gsudo-mcp` or preview first:
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/abevol/gsudo-mcp/main/scripts/uninstall.ps1))) -PurgeData
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/abevol/gsudo-mcp/main/scripts/uninstall.ps1))) -DryRun
+```
+
+### Uninstall From Scoop
+
+```powershell
+gsudo-mcp uninstall --client all; scoop uninstall gsudo-mcp
+```
+
+### Uninstall .NET Global Tool
+
+```powershell
+gsudo-mcp uninstall --client all; dotnet tool uninstall -g GsudoMcp
+```
+
+### Remove Client Entries Only
+
+```powershell
+gsudo-mcp uninstall --client all
+gsudo-mcp uninstall --client antigravity,codex
+```
+
 ## Tools Reference
 
 | Tool | Read-Only | Purpose |

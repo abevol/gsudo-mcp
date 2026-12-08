@@ -83,6 +83,42 @@ gsudo-mcp install
 gsudo-mcp doctor
 ```
 
+## 卸载
+
+### 免克隆一行卸载
+
+自动移除 AI 客户端中的 `gsudo` 配置、清理用户 `PATH` 并删除 `%LOCALAPPDATA%\gsudo-mcp\bin`：
+
+```powershell
+irm https://raw.githubusercontent.com/abevol/gsudo-mcp/main/scripts/uninstall.ps1 | iex
+```
+
+如需连同 `%LOCALAPPDATA%\gsudo-mcp` 下的审计日志一并清理，或先预览操作：
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/abevol/gsudo-mcp/main/scripts/uninstall.ps1))) -PurgeData
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/abevol/gsudo-mcp/main/scripts/uninstall.ps1))) -DryRun
+```
+
+### 卸载 Scoop 安装版
+
+```powershell
+gsudo-mcp uninstall --client all; scoop uninstall gsudo-mcp
+```
+
+### 卸载 .NET Global Tool 版
+
+```powershell
+gsudo-mcp uninstall --client all; dotnet tool uninstall -g GsudoMcp
+```
+
+### 仅移除客户端配置
+
+```powershell
+gsudo-mcp uninstall --client all
+gsudo-mcp uninstall --client antigravity,codex
+```
+
 ## 工具列表
 
 | 工具名称 | 只读 | 用途说明 |
