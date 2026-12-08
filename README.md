@@ -6,14 +6,19 @@ Controlled Windows UAC elevation MCP server for AI agents, built on .NET 10 and 
 
 ## Overview
 
-Running an AI agent or terminal directly as Administrator exposes every plugin, browser tool, and subagent to High Integrity privileges. Conversely, calling raw `gsudo` inside short-lived agent shell invocations breaks `gsudo` PID-scoped credential caching and widens prompt-injection blast radius.
+### The Problem
 
-`gsudo-mcp` solves this by encapsulating `gsudo.exe` behind a dedicated stdio MCP server:
+- **Running the AI Agent as Administrator**: Grants every plugin, browser tool, and subagent Administrator privileges.
+- **Calling native OS elevation or raw `gsudo` in Agent shells**: Breaks credential caching across short-lived shell calls, causing repeated UAC interruptions or forcing overly broad cache rules.
 
-- **PID-scoped UAC cache**: `uac_cache_start` pins the gsudo credential cache strictly to this MCP server's `Environment.ProcessId` rather than `-p 0` and automatically revokes it on exit.
-- **Explicit `uac_` tool namespace**: All tools are prefixed with `uac_` and explicitly warn against using them to bypass an AI agent's regular user sandbox.
-- **Structured non-interactive execution**: `uac_run` accepts `executable` and `args[]` arrays with `UseShellExecute = false`, `--direct --disableInput --loglevel Error`, immediate stdin closure, bounded output buffers, and tree-kill timeouts.
-- **Deterministic policy engine**: Hard-blocks nested `gsudo`/`sudo`, PowerShell `-EncodedCommand`, UAC/Defender registry tampering, `bcdedit /delete`, `vssadmin delete shadows`, `certutil -urlcache`, `format`/`diskpart`, and recursive permission changes on system root directories.
+### The Solution
+
+`gsudo-mcp` wraps `gsudo` behind a dedicated MCP server so agents can run Windows administrative tasks safely:
+
+- **Least-privilege isolation**: Keeps your AI agent running as a standard user and elevates only explicitly approved operations.
+- **Smooth UAC workflow**: Supports temporary, scoped elevation sessions to avoid repeated UAC popups within a task.
+- **Unambiguous `uac_` tools**: Clearly distinguishes real Windows Administrator actions from regular agent sandbox elevation.
+- **Built-in guardrails and auditing**: Validates commands against safety rules before execution and logs every call.
 
 ## Quick Start
 
@@ -47,24 +52,24 @@ cd gsudo-mcp
 
 ### Built-In Configuration CLI
 
-If you already built or published `gsudo-mcp.exe`, manage client configurations directly with built-in subcommands:
+If you already built or published `gsudo-mcp`, manage client configurations directly with built-in subcommands:
 
 ```powershell
 # Auto-detect and register in installed clients (Antigravity, Claude Code, Cursor, VS Code, Codex)
-gsudo-mcp.exe install
+gsudo-mcp install
 
 # Preview changes without modifying any file
-gsudo-mcp.exe install --client antigravity,codex --dry-run
+gsudo-mcp install --client antigravity,codex --dry-run
 
 # Print a copy-ready snippet for a specific client
-gsudo-mcp.exe config --client antigravity
-gsudo-mcp.exe config --client codex
+gsudo-mcp config --client antigravity
+gsudo-mcp config --client codex
 
 # Verify gsudo.exe resolution, UAC CacheMode, and client registration status
-gsudo-mcp.exe doctor
+gsudo-mcp doctor
 
 # Remove gsudo-mcp from configured clients
-gsudo-mcp.exe uninstall --client all
+gsudo-mcp uninstall --client all
 ```
 
 Supported client identifiers for `--client`: `auto`, `all`, `antigravity`, `claude`, `cursor`, `vscode`, `codex`.
@@ -89,10 +94,12 @@ gsudo-mcp doctor
 
 ## Security Architecture
 
-1. **No raw shell interpolation**: `uac_run` passes arguments directly via `ProcessStartInfo.ArgumentList` without invoking `cmd.exe` unless explicitly requested.
-2. **Input isolation**: `--disableInput` and immediate `StandardInput.Close()` prevent hanging on interactive prompts and block keystroke injection into elevated consoles.
-3. **Recommended gsudo CacheMode**: Run `gsudo config CacheMode Explicit` so regular terminals outside `gsudo-mcp` do not silently cache UAC tokens.
-4. **Sanitized JSONL audit trail**: Every allowed and blocked invocation is logged to `%LOCALAPPDATA%\gsudo-mcp\audit.jsonl` with credential arguments redacted.
+1. **PID-scoped UAC cache**: `uac_cache_start` pins the gsudo credential cache strictly to this MCP server's `Environment.ProcessId` rather than `-p 0` and automatically revokes it via `CacheCleanupHostedService` on shutdown.
+2. **Explicit `uac_` namespace**: All tools are prefixed with `uac_` and explicitly warn against using them to bypass an AI agent's regular user sandbox.
+3. **Structured non-interactive execution**: `uac_run` accepts `executable` and `args[]` arrays with `UseShellExecute = false`, `ProcessStartInfo.ArgumentList`, `--direct --disableInput --loglevel Error`, immediate `StandardInput.Close()`, bounded output buffers, and full process-tree timeouts.
+4. **Deterministic policy engine**: Hard-blocks nested `gsudo`/`sudo`, PowerShell `-EncodedCommand`, UAC/Defender registry tampering, `bcdedit /delete`, `vssadmin delete shadows`, `certutil -urlcache`, `format`/`diskpart`, and recursive permission changes on system root directories.
+5. **Recommended gsudo CacheMode**: Run `gsudo config CacheMode Explicit` so regular terminals outside `gsudo-mcp` do not silently cache UAC tokens.
+6. **Sanitized JSONL audit trail**: Every allowed and blocked invocation is logged to `%LOCALAPPDATA%\gsudo-mcp\audit.jsonl` with credential arguments redacted.
 
 ## Policy Modes and Environment Variables
 

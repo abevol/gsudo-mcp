@@ -6,14 +6,19 @@
 
 ## 概述
 
-直接以管理员身份启动 AI Agent 或终端会让所有插件、浏览器工具和子代理都运行在 High Integrity 权限下；而在短生命周期的 Agent Shell 中直接调用裸 `gsudo`，又会导致凭据缓存无法跨命令复用并放大 Prompt 注入风险。
+### 真实痛点
 
-`gsudo-mcp` 通过独立的 Stdio MCP 服务封装 `gsudo.exe` 来解决这一矛盾：
+- **直接以管理员身份运行 AI Agent**：会让所有插件、浏览器工具和子代理都继承管理员权限，安全边界失守。
+- **在 Agent Shell 中直接调用系统提权或 `gsudo`**：每次命令都运行在短生命周期进程中，导致凭据缓存无法复用，只能反复弹出 UAC 或被迫放开过高权限。
 
-- **单进程 PID 缓存锚点**：`uac_cache_start` 仅向当前 MCP Server 自身的 `Environment.ProcessId` 授权缓存而非 `-p 0`，并在服务退出时自动回收。
-- **明确的 `uac_` 工具前缀**：全部工具统一以 `uac_` 开头，并在工具描述中明确禁止用于绕过普通用户沙箱。
-- **结构化非交互执行**：`uac_run` 仅接收 `executable` 与 `args[]` 参数数组，以 `UseShellExecute = false`、`--direct --disableInput --loglevel Error` 启动，立即关闭 `StandardInput`，配合有界输出截断与超时杀进程树。
-- **确定性策略引擎**：硬拦截嵌套 `gsudo`/`sudo`、PowerShell `-EncodedCommand`、修改 UAC/Defender 注册表键、`bcdedit /delete`、`vssadmin delete shadows`、`certutil -urlcache`、`format`/`diskpart` 与系统根目录递归改权。
+### 解决方案
+
+`gsudo-mcp` 通过独立的 MCP 服务封装 `gsudo`，让 AI Agent 在可控边界内执行 Windows 管理任务：
+
+- **最小权限隔离**：AI Agent 保持普通用户权限运行，仅对明确需要的操作临时提权。
+- **减少重复弹窗**：支持受控的短期缓存会话，避免同一任务中反复弹出 UAC 确认框。
+- **清晰的 `uac_` 命名**：与常见的 Agent 沙箱放行命令彻底区分，降低模型误触发概率。
+- **内置护栏与审计**：执行前进行确定性策略校验，并记录完整操作日志。
 
 ## 快速开始
 
@@ -47,24 +52,24 @@ cd gsudo-mcp
 
 ### 内置配置管理命令行
 
-发布或安装 `gsudo-mcp.exe` 后，可直接通过内置子命令完成多客户端接入与检查，无需手动转义路径：
+发布或安装 `gsudo-mcp` 后，可直接通过内置子命令完成多客户端接入与检查，无需手动转义路径：
 
 ```powershell
 # 自动检测并写入已安装的客户端配置（支持 Antigravity、Claude Code、Cursor、VS Code、Codex）
-gsudo-mcp.exe install
+gsudo-mcp install
 
 # 仅预览配置变更，不实际写入文件
-gsudo-mcp.exe install --client antigravity,codex --dry-run
+gsudo-mcp install --client antigravity,codex --dry-run
 
 # 打印指定客户端的可复制配置片段
-gsudo-mcp.exe config --client antigravity
-gsudo-mcp.exe config --client codex
+gsudo-mcp config --client antigravity
+gsudo-mcp config --client codex
 
 # 检查 gsudo.exe 路径、UAC CacheMode 与各客户端接入状态
-gsudo-mcp.exe doctor
+gsudo-mcp doctor
 
 # 从已配置的客户端中移除 gsudo 条目
-gsudo-mcp.exe uninstall --client all
+gsudo-mcp uninstall --client all
 ```
 
 `--client` 支持：`auto`、`all`、`antigravity`、`claude`、`cursor`、`vscode`、`codex`。
@@ -89,10 +94,12 @@ gsudo-mcp doctor
 
 ## 安全架构
 
-1. **禁止默认 Shell 拼接**：`uac_run` 通过 `ProcessStartInfo.ArgumentList` 直接传递参数数组，不经由 `cmd.exe` 解析。
-2. **输入隔离**：强制传入 `--disableInput` 并关闭 `StandardInput`，防止交互阻塞与低完整性进程按键注入。
-3. **建议的 gsudo 缓存模式**：推荐执行 `gsudo config CacheMode Explicit`，避免普通终端在未授权时自动保留缓存。
-4. **脱敏 JSONL 审计**：每次放行与拦截均记录到 `%LOCALAPPDATA%\gsudo-mcp\audit.jsonl`，并对敏感凭据参数自动掩码。
+1. **单进程 PID 缓存锚点**：`uac_cache_start` 仅向当前 MCP Server 自身的 `Environment.ProcessId` 授权缓存而非 `-p 0`，并在服务退出时由 `CacheCleanupHostedService` 自动回收。
+2. **明确的 `uac_` 工具语义**：全部工具统一以 `uac_` 开头，并在工具描述中显式禁止用于绕过 AI Agent 的普通用户沙箱。
+3. **结构化非交互执行**：`uac_run` 仅接收 `executable` 与 `args[]` 参数数组，通过 `ProcessStartInfo.ArgumentList`（`UseShellExecute = false`）直接启动 `gsudo.exe --direct --disableInput --loglevel Error`，立即关闭 `StandardInput` 防止交互阻塞与按键注入，并做有界输出截断与超时杀进程树。
+4. **确定性策略引擎**：硬拦截嵌套 `gsudo`/`sudo`、PowerShell `-EncodedCommand`、修改 UAC/Defender 注册表键、`bcdedit /delete`、`vssadmin delete shadows`、`certutil -urlcache`、`format`/`diskpart` 与系统根目录递归改权。
+5. **建议的 gsudo 缓存模式**：推荐执行 `gsudo config CacheMode Explicit`，避免普通终端在未授权时自动保留缓存。
+6. **脱敏 JSONL 审计**：每次放行与拦截均记录到 `%LOCALAPPDATA%\gsudo-mcp\audit.jsonl`，并对敏感凭据参数自动掩码。
 
 ## 策略模式与环境变量
 
