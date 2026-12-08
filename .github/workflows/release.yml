@@ -1,0 +1,102 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to build and publish (e.g. v0.1.0)'
+        required: true
+        default: 'v0.1.0'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Install gsudo for integration tests
+        shell: pwsh
+        run: choco install gsudo -y --no-progress
+
+      - name: Run unit and integration tests
+        shell: pwsh
+        run: dotnet test GsudoMcp.slnx -c Release
+
+      - name: Resolve tag and version
+        id: meta
+        shell: pwsh
+        run: |
+          $tag = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "${{ github.event.inputs.tag }}" } else { "${{ github.ref_name }}" }
+          $ver = $tag.TrimStart('v')
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Publish self-contained binaries
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.meta.outputs.version }}"
+          foreach ($rid in @('win-x64', 'win-arm64')) {
+            dotnet publish src/GsudoMcp/GsudoMcp.csproj `
+              -c Release `
+              -r $rid `
+              --self-contained true `
+              -p:PackAsTool=false `
+              -p:PublishSingleFile=true `
+              -p:IncludeNativeLibrariesForSelfExtract=true `
+              -p:DebugType=none `
+              -p:Version=$ver `
+              -o "dist/$rid"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+      - name: Package release zips, nupkg, and SHA256SUMS
+        shell: pwsh
+        run: |
+          $tag = "${{ steps.meta.outputs.tag }}"
+          $ver = "${{ steps.meta.outputs.version }}"
+          New-Item -ItemType Directory -Path release-assets -Force | Out-Null
+
+          foreach ($rid in @('win-x64', 'win-arm64')) {
+            $stage = "stage/$rid"
+            New-Item -ItemType Directory -Path $stage -Force | Out-Null
+            Copy-Item "dist/$rid/gsudo-mcp.exe" "$stage/"
+            Copy-Item README.md, README.zh-CN.md, LICENSE, policy.example.json "$stage/"
+            Compress-Archive -Path "$stage/*" -DestinationPath "release-assets/gsudo-mcp-$tag-$rid.zip" -Force
+          }
+
+          dotnet pack src/GsudoMcp/GsudoMcp.csproj -c Release -p:Version=$ver -o release-assets
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $lines = Get-ChildItem -Path release-assets -File | Sort-Object Name | ForEach-Object {
+            $hash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $($_.Name)"
+          }
+          $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+          [System.IO.File]::WriteAllText((Join-Path (Resolve-Path 'release-assets').Path 'SHA256SUMS.txt'), ($lines -join "`n") + "`n", $utf8NoBom)
+
+      - name: Create or update GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ steps.meta.outputs.tag }}"
+          $assets = (Get-ChildItem -Path release-assets -File | ForEach-Object { $_.FullName })
+          gh release view "$tag" 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload "$tag" @assets --clobber
+          } else {
+            gh release create "$tag" @assets --title "$tag" --generate-notes
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

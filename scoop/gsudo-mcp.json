@@ -1,0 +1,38 @@
+{
+  "version": "0.1.0",
+  "description": "Controlled Windows UAC elevation MCP server for AI agents powered by gsudo",
+  "homepage": "https://github.com/abevol/gsudo-mcp",
+  "license": "MIT",
+  "depends": [
+    "gsudo"
+  ],
+  "architecture": {
+    "64bit": {
+      "url": "https://github.com/abevol/gsudo-mcp/releases/download/v0.1.0/gsudo-mcp-v0.1.0-win-x64.zip",
+      "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "arm64": {
+      "url": "https://github.com/abevol/gsudo-mcp/releases/download/v0.1.0/gsudo-mcp-v0.1.0-win-arm64.zip",
+      "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+  },
+  "bin": "gsudo-mcp.exe",
+  "notes": [
+    "Register gsudo-mcp in your AI agent clients by running: gsudo-mcp install",
+    "Run diagnostics anytime with: gsudo-mcp doctor"
+  ],
+  "checkver": "github",
+  "autoupdate": {
+    "architecture": {
+      "64bit": {
+        "url": "https://github.com/abevol/gsudo-mcp/releases/download/v$version/gsudo-mcp-v$version-win-x64.zip"
+      },
+      "arm64": {
+        "url": "https://github.com/abevol/gsudo-mcp/releases/download/v$version/gsudo-mcp-v$version-win-arm64.zip"
+      }
+    },
+    "hash": {
+      "url": "$baseurl/SHA256SUMS.txt"
+    }
+  }
+}
