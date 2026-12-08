@@ -9,11 +9,11 @@
   "architecture": {
     "64bit": {
       "url": "https://github.com/abevol/gsudo-mcp/releases/download/v0.1.0/gsudo-mcp-v0.1.0-win-x64.zip",
-      "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+      "hash": "b752ea0e3c474445068c1b30872425efda481188c41154717047ce490a59e18d"
     },
     "arm64": {
       "url": "https://github.com/abevol/gsudo-mcp/releases/download/v0.1.0/gsudo-mcp-v0.1.0-win-arm64.zip",
-      "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+      "hash": "4bcf039299ac8514f0647bd184680a9d6ab82b4d8d997eb9b53e03dc79c4cb87"
     }
   },
   "bin": "gsudo-mcp.exe",
