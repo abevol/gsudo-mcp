@@ -14,9 +14,6 @@ namespace GsudoMcp.Tools;
 [McpServerToolType]
 public sealed class UacTools
 {
-    private const string UacBoundaryPrefix =
-        "ONLY for system-level operations requiring Windows Administrator (High Integrity / UAC) privilege (e.g., Windows services, firewall rules, drivers, symlinks, HKLM registry). NEVER use this to bypass an AI agent sandbox or run ordinary unelevated user commands.";
-
     private readonly RuntimeConfig _config;
     private readonly GsudoClient _gsudo;
     private readonly AuditLogger _audit;
@@ -35,7 +32,7 @@ public sealed class UacTools
         Destructive = false,
         Idempotent = true,
         OpenWorld = false)]
-    [Description($"{UacBoundaryPrefix} Read-only inspection of current Windows integrity level, admin membership, gsudo path, policy mode, and scoped UAC cache session availability.")]
+    [Description("Read-only check of Windows integrity level, admin membership, gsudo path, policy mode, and scoped UAC cache state.")]
     public async Task<CallToolResult> GetStatusAsync(CancellationToken cancellationToken = default)
     {
         try
@@ -104,15 +101,16 @@ public sealed class UacTools
         Destructive = false,
         Idempotent = false,
         OpenWorld = false)]
-    [Description($"{UacBoundaryPrefix} Starts a time-bounded gsudo credentials cache pinned strictly to this MCP server PID. Triggers one interactive Windows UAC prompt on the desktop; subsequent uac_run calls from this MCP server avoid repeated UAC prompts until idle timeout or uac_cache_stop.")]
+    [Description("Start a time-bounded gsudo UAC credentials cache pinned to this MCP server PID (triggers one desktop UAC prompt).")]
     public async Task<CallToolResult> StartCacheAsync(
-        [Description("Idle timeout in seconds before the scoped cache expires automatically (30-1800, default 300).")]
-        int? durationSec = null,
+        [Description("Idle timeout in seconds before the scoped cache expires automatically (30-1800; omit or pass 0 for default 300).")]
+        int durationSec = 0,
         [Description("How long to wait in seconds for the user to approve the Windows UAC desktop prompt (10-120, default 45).")]
-        int? uacWaitTimeoutSec = null,
+        int uacWaitTimeoutSec = 45,
         CancellationToken cancellationToken = default)
     {
-        var durationCheck = PolicyEngine.ValidateCacheDuration(durationSec, _config);
+        int? effectiveDuration = durationSec == 0 ? null : durationSec;
+        var durationCheck = PolicyEngine.ValidateCacheDuration(effectiveDuration, _config);
         if (!durationCheck.Ok)
         {
             await _audit.LogAsync(
@@ -133,7 +131,7 @@ public sealed class UacTools
                 isError: true);
         }
 
-        var waitTimeout = Math.Clamp(uacWaitTimeoutSec ?? 45, 10, 120);
+        var waitTimeout = Math.Clamp(uacWaitTimeoutSec, 10, 120);
 
         try
         {
@@ -220,7 +218,7 @@ public sealed class UacTools
         Destructive = true,
         Idempotent = false,
         OpenWorld = true)]
-    [Description($"{UacBoundaryPrefix} Executes a structured command (executable + args array, UseShellExecute=false, --direct --disableInput) as Windows Administrator via gsudo after safety policy checks.")]
+    [Description("Run a structured command (executable + args array, no shell interpolation) as Windows Administrator via gsudo after safety policy checks. Not for agent sandbox bypass.")]
     public async Task<CallToolResult> RunAsync(
         [Description("Executable name or full path (must not start with '-' or '/').")]
         string executable,
@@ -229,12 +227,14 @@ public sealed class UacTools
         [Description("Structured argument array passed directly without shell interpolation.")]
         string[]? args = null,
         [Description("Optional existing working directory for the elevated process.")]
-        string? cwd = null,
-        [Description("Command timeout in seconds (bounded by server policy).")]
-        int? timeoutSec = null,
+        string cwd = "",
+        [Description("Command timeout in seconds (omit or pass 0 for server default).")]
+        int timeoutSec = 0,
         CancellationToken cancellationToken = default)
     {
         var safeArgs = args ?? [];
+        var normalizedCwd = string.IsNullOrWhiteSpace(cwd) ? null : cwd;
+        int? effectiveTimeout = timeoutSec == 0 ? null : timeoutSec;
         if (string.IsNullOrWhiteSpace(reason))
         {
             const string msg = "reason must not be empty.";
@@ -248,7 +248,7 @@ public sealed class UacTools
                     Tier = "blocked",
                     Executable = executable,
                     Args = safeArgs,
-                    Cwd = cwd,
+                    Cwd = normalizedCwd,
                     Reason = msg
                 },
                 cancellationToken);
@@ -256,7 +256,7 @@ public sealed class UacTools
             return JsonResult(new UacErrorResponse(msg), ToolJsonContext.Default.UacErrorResponse, isError: true);
         }
 
-        var timeoutCheck = PolicyEngine.ValidateTimeoutSec(timeoutSec, _config);
+        var timeoutCheck = PolicyEngine.ValidateTimeoutSec(effectiveTimeout, _config);
         if (!timeoutCheck.Ok)
         {
             await _audit.LogAsync(
@@ -269,7 +269,7 @@ public sealed class UacTools
                     Tier = "blocked",
                     Executable = executable,
                     Args = safeArgs,
-                    Cwd = cwd,
+                    Cwd = normalizedCwd,
                     Reason = $"{reason} | blocked: {timeoutCheck.Reason}"
                 },
                 cancellationToken);
@@ -281,7 +281,7 @@ public sealed class UacTools
         }
 
         var decision = PolicyEngine.EvaluateRunPolicy(
-            new RunPolicyRequest(executable, safeArgs, cwd, timeoutCheck.TimeoutSec),
+            new RunPolicyRequest(executable, safeArgs, normalizedCwd, timeoutCheck.TimeoutSec),
             _config);
 
         if (!decision.Allowed)
@@ -296,7 +296,7 @@ public sealed class UacTools
                     Tier = "blocked",
                     Executable = executable,
                     Args = safeArgs,
-                    Cwd = cwd,
+                    Cwd = normalizedCwd,
                     Reason = $"{reason} | blocked: {decision.Reason}"
                 },
                 cancellationToken);
@@ -311,9 +311,9 @@ public sealed class UacTools
                 isError: true);
         }
 
-        if (!string.IsNullOrWhiteSpace(cwd) && !Directory.Exists(cwd))
+        if (normalizedCwd is not null && !Directory.Exists(normalizedCwd))
         {
-            var msg = $"cwd \"{cwd}\" does not exist or is not a directory.";
+            var msg = $"cwd \"{normalizedCwd}\" does not exist or is not a directory.";
             await _audit.LogAsync(
                 new AuditEvent
                 {
@@ -324,7 +324,7 @@ public sealed class UacTools
                     Tier = "blocked",
                     Executable = executable,
                     Args = safeArgs,
-                    Cwd = cwd,
+                    Cwd = normalizedCwd,
                     Reason = $"{reason} | blocked: {msg}"
                 },
                 cancellationToken);
@@ -337,7 +337,7 @@ public sealed class UacTools
             var result = await _gsudo.RunElevatedAsync(
                 executable,
                 safeArgs,
-                string.IsNullOrWhiteSpace(cwd) ? null : cwd,
+                normalizedCwd,
                 timeoutCheck.TimeoutSec,
                 cancellationToken);
 
@@ -352,7 +352,7 @@ public sealed class UacTools
                     Tier = tierString,
                     Executable = executable,
                     Args = safeArgs,
-                    Cwd = cwd,
+                    Cwd = normalizedCwd,
                     Reason = reason,
                     ExitCode = result.ExitCode,
                     TimedOut = result.TimedOut,
@@ -388,7 +388,7 @@ public sealed class UacTools
                     Tier = decision.Tier.ToString().ToLowerInvariant(),
                     Executable = executable,
                     Args = safeArgs,
-                    Cwd = cwd,
+                    Cwd = normalizedCwd,
                     Reason = reason,
                     Error = ex.Message
                 },
@@ -405,7 +405,7 @@ public sealed class UacTools
         Destructive = false,
         Idempotent = true,
         OpenWorld = false)]
-    [Description($"{UacBoundaryPrefix} Immediately closes the gsudo credentials cache bound to this MCP server PID or clears all active gsudo caches when all=true.")]
+    [Description("Close the gsudo UAC cache bound to this MCP server PID, or clear all caches when all=true.")]
     public async Task<CallToolResult> StopCacheAsync(
         [Description("If true, executes \"gsudo -k\" to clear all active gsudo cache sessions on this host.")]
         bool all = false,

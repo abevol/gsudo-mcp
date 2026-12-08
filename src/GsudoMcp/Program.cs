@@ -1,4 +1,7 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
 using System.Text;
+using System.Text.Json;
 using GsudoMcp.Audit;
 using GsudoMcp.Cli;
 using GsudoMcp.Config;
@@ -6,6 +9,7 @@ using GsudoMcp.Process;
 using GsudoMcp.Resources;
 using GsudoMcp.Serialization;
 using GsudoMcp.Tools;
+using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -43,8 +47,9 @@ builder.Services.AddSingleton(sp => new GsudoClient(
 builder.Services.AddHostedService<CacheCleanupHostedService>();
 
 var serializerOptions = AppJsonOptions.CreateMcpToolSerializerOptions();
+var schemaOptions = AppJsonOptions.CreatePortableSchemaOptions();
 
-builder.Services
+var mcpBuilder = builder.Services
     .AddMcpServer(options =>
     {
         options.ServerInfo = new()
@@ -55,10 +60,43 @@ builder.Services
         options.ServerInstructions = ServerGuidance.Instructions;
     })
     .WithStdioServerTransport()
-    .WithTools<UacTools>(serializerOptions)
     .WithResources<PolicyResources>();
 
+RegisterPortableTools<UacTools>(mcpBuilder, serializerOptions, schemaOptions);
+
 await builder.Build().RunAsync();
+
+static void RegisterPortableTools<[DynamicallyAccessedMembers(
+    DynamicallyAccessedMemberTypes.PublicMethods |
+    DynamicallyAccessedMemberTypes.NonPublicMethods |
+    DynamicallyAccessedMemberTypes.PublicConstructors)] TToolType>(
+    IMcpServerBuilder builder,
+    JsonSerializerOptions serializerOptions,
+    AIJsonSchemaCreateOptions schemaOptions)
+{
+    foreach (var method in typeof(TToolType).GetMethods(
+        BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance))
+    {
+        if (method.GetCustomAttribute<McpServerToolAttribute>() is null)
+        {
+            continue;
+        }
+
+        builder.Services.AddSingleton<McpServerTool>(services =>
+        {
+            var createOptions = new McpServerToolCreateOptions
+            {
+                Services = services,
+                SerializerOptions = serializerOptions,
+                SchemaCreateOptions = schemaOptions
+            };
+
+            return method.IsStatic
+                ? McpServerTool.Create(method, target: null, createOptions)
+                : McpServerTool.Create(method, static r => (object)ActivatorUtilities.CreateInstance<TToolType>(r.Services!)!, createOptions);
+        });
+    }
+}
 
 public sealed class CacheCleanupHostedService(GsudoClient gsudo, ILogger<CacheCleanupHostedService> logger) : IHostedService
 {

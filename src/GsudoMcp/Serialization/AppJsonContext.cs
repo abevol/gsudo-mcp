@@ -1,8 +1,10 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using GsudoMcp.Audit;
 using GsudoMcp.Config;
 using GsudoMcp.Process;
+using Microsoft.Extensions.AI;
 using ModelContextProtocol;
 
 namespace GsudoMcp.Serialization;
@@ -122,6 +124,7 @@ public sealed partial class AuditJsonContext : JsonSerializerContext;
 [JsonSerializable(typeof(string))]
 [JsonSerializable(typeof(string[]))]
 [JsonSerializable(typeof(IReadOnlyList<string>))]
+[JsonSerializable(typeof(int))]
 [JsonSerializable(typeof(int?))]
 [JsonSerializable(typeof(bool))]
 public sealed partial class ToolJsonContext : JsonSerializerContext;
@@ -133,5 +136,45 @@ public static class AppJsonOptions
         var options = new JsonSerializerOptions(McpJsonUtilities.DefaultOptions);
         options.TypeInfoResolverChain.Add(ToolJsonContext.Default);
         return options;
+    }
+
+    public static AIJsonSchemaCreateOptions CreatePortableSchemaOptions()
+    {
+        return new AIJsonSchemaCreateOptions
+        {
+            TransformSchemaNode = static (_, node) =>
+            {
+                if (node is not JsonObject obj)
+                {
+                    return node;
+                }
+
+                if (obj["type"] is JsonArray typeArray)
+                {
+                    string? primaryType = null;
+                    foreach (var entry in typeArray)
+                    {
+                        var val = entry?.GetValue<string>();
+                        if (!string.IsNullOrEmpty(val) && !val.Equals("null", StringComparison.Ordinal))
+                        {
+                            primaryType = val;
+                            break;
+                        }
+                    }
+
+                    if (primaryType is not null)
+                    {
+                        obj["type"] = primaryType;
+                    }
+                }
+
+                if (obj.TryGetPropertyValue("default", out var defaultVal) && defaultVal is null)
+                {
+                    obj.Remove("default");
+                }
+
+                return node;
+            }
+        };
     }
 }

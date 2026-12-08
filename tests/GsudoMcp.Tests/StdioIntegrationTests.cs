@@ -45,8 +45,22 @@ public sealed class StdioIntegrationTests
 
             foreach (var tool in tools)
             {
-                Assert.Contains("NEVER use this to bypass an AI agent sandbox", tool.Description, StringComparison.OrdinalIgnoreCase);
+                Assert.False(string.IsNullOrWhiteSpace(tool.Description));
+                Assert.True(tool.Description.Length < 220, $"Tool {tool.Name} description too verbose: {tool.Description}");
+                AssertPortableSchema(tool.Name, tool.JsonSchema);
             }
+            var runTool = tools.Single(t => t.Name == "uac_run");
+            Assert.Contains("sandbox bypass", runTool.Description, StringComparison.OrdinalIgnoreCase);
+
+            var runProps = runTool.JsonSchema.GetProperty("properties");
+            Assert.Equal("array", runProps.GetProperty("args").GetProperty("type").GetString());
+            Assert.Equal("string", runProps.GetProperty("args").GetProperty("items").GetProperty("type").GetString());
+            Assert.Equal("string", runProps.GetProperty("cwd").GetProperty("type").GetString());
+            Assert.Equal("integer", runProps.GetProperty("timeoutSec").GetProperty("type").GetString());
+
+            var cacheProps = tools.Single(t => t.Name == "uac_cache_start").JsonSchema.GetProperty("properties");
+            Assert.Equal("integer", cacheProps.GetProperty("durationSec").GetProperty("type").GetString());
+            Assert.Equal("integer", cacheProps.GetProperty("uacWaitTimeoutSec").GetProperty("type").GetString());
 
             var resources = await client.ListResourcesAsync();
             Assert.Contains(resources, r => r.Uri == "gsudo://policy");
@@ -91,6 +105,35 @@ public sealed class StdioIntegrationTests
         finally
         {
             tempDir.Delete(recursive: true);
+        }
+    }
+
+    private static void AssertPortableSchema(string toolName, JsonElement element, string path = "$")
+    {
+        if (element.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var prop in element.EnumerateObject())
+            {
+                if (prop.NameEquals("type"))
+                {
+                    Assert.True(
+                        prop.Value.ValueKind == JsonValueKind.String,
+                        $"Tool '{toolName}' schema at {path}.type must be a single string, got {prop.Value.ValueKind}: {prop.Value.GetRawText()}");
+                }
+                Assert.False(
+                    prop.NameEquals("nullable"),
+                    $"Tool '{toolName}' schema at {path} must not contain non-JSON-Schema 'nullable' keyword.");
+
+                AssertPortableSchema(toolName, prop.Value, $"{path}.{prop.Name}");
+            }
+        }
+        else if (element.ValueKind == JsonValueKind.Array)
+        {
+            var idx = 0;
+            foreach (var item in element.EnumerateArray())
+            {
+                AssertPortableSchema(toolName, item, $"{path}[{idx++}]");
+            }
         }
     }
 }
