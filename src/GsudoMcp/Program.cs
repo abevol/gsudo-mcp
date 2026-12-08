@@ -1,5 +1,6 @@
 using System.Text;
 using GsudoMcp.Audit;
+using GsudoMcp.Cli;
 using GsudoMcp.Config;
 using GsudoMcp.Process;
 using GsudoMcp.Tools;
@@ -11,6 +12,13 @@ using ModelContextProtocol.Server;
 var utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
 Console.InputEncoding = utf8NoBom;
 Console.OutputEncoding = utf8NoBom;
+
+var cliExitCode = await CliDispatcher.TryDispatchAsync(args, Console.Out, Console.Error);
+if (cliExitCode.HasValue)
+{
+    Environment.ExitCode = cliExitCode.Value;
+    return;
+}
 
 var builder = Host.CreateApplicationBuilder(args);
 
