@@ -103,6 +103,14 @@ public static class RuntimeConfigLoader
             }
         }
 
+        var localAppData = getEnv("LOCALAPPDATA")?.Trim();
+        if (!string.IsNullOrEmpty(localAppData))
+        {
+            candidates.Add(Path.Combine(localAppData, "Microsoft", "WinGet", "Links", "gsudo.exe"));
+        }
+
+        candidates.Add(@"C:\tools\gsudo\Current\gsudo.exe");
+        candidates.Add(@"C:\ProgramData\chocolatey\bin\gsudo.exe");
         candidates.Add(@"C:\Program Files\gsudo\Current\gsudo.exe");
         candidates.Add(@"C:\Program Files (x86)\gsudo\Current\gsudo.exe");
 

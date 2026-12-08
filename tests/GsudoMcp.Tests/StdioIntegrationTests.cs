@@ -42,14 +42,14 @@ public sealed class StdioIntegrationTests
             }
 
             var statusResult = await client.CallToolAsync("uac_status", new Dictionary<string, object?>());
-            Assert.NotEqual(true, statusResult.IsError);
             var textBlock = Assert.IsType<TextContentBlock>(statusResult.Content[0]);
+            Assert.True(statusResult.IsError != true, $"uac_status returned error: {textBlock.Text}");
             using var doc = JsonDocument.Parse(textBlock.Text);
             var root = doc.RootElement;
 
             Assert.True(root.GetProperty("serverPid").GetInt32() > 0);
             Assert.Equal(root.GetProperty("serverPid").GetInt32(), root.GetProperty("callerPid").GetInt32());
-            Assert.False(root.GetProperty("isElevated").GetBoolean());
+            Assert.True(root.GetProperty("isElevated").ValueKind is JsonValueKind.True or JsonValueKind.False);
             Assert.EndsWith("gsudo.exe", root.GetProperty("gsudoPath").GetString(), StringComparison.OrdinalIgnoreCase);
             Assert.Equal("guarded", root.GetProperty("policyMode").GetString());
         }

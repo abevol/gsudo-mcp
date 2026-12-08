@@ -28,7 +28,16 @@ jobs:
 
       - name: Install gsudo for integration tests
         shell: pwsh
-        run: choco install gsudo -y --no-progress
+        run: |
+          choco install gsudo -y --no-progress
+          $gsudoBin = @('C:\tools\gsudo\Current', 'C:\Program Files\gsudo\Current', 'C:\ProgramData\chocolatey\bin') | Where-Object { Test-Path (Join-Path $_ 'gsudo.exe') } | Select-Object -First 1
+          if (-not $gsudoBin) {
+            $found = Get-ChildItem -Path 'C:\ProgramData\chocolatey', 'C:\tools', 'C:\Program Files' -Filter 'gsudo.exe' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($found) { $gsudoBin = $found.DirectoryName }
+          }
+          if (-not $gsudoBin) { throw "gsudo.exe not found after choco install" }
+          $gsudoBin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          & (Join-Path $gsudoBin 'gsudo.exe') --version
 
       - name: Run unit and integration tests
         shell: pwsh
